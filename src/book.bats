@@ -3695,6 +3695,48 @@ fn _w_name {l:agz}{n:nat}{cs:$A.cells}{o,k:nat | o + k <= n}
   else if book_name_is(src, o, k, "body") then _acc_lit(s, "body")
   else _acc_span(s, o, k)
 
+(* A MathML element's name (keyword: math-type, bats-lang/quire#1178): the elements dom's
+   add_math_element makes are in the MathML namespace and have no data-book-element, so
+   :is(div, span):where([data-book-element="m"]) never matched one. A type selector of
+   such a name is written as the name itself (a type selector matches in any namespace),
+   which the container's prefix still limits to the chapter's own elements. The
+   names are dom's _math_element_ok list. Whether it wrote the name *)
+fn _w_math_name {l:agz}{n:nat}{cs:$A.cells}{o:nat}{k:nat | o + k <= n}
+  (s: !book_acc(cs, n), src: !$A.cborrow(l, n, cs), o: int o, k: int k): bool =
+  if _span_is(src, o, k, "math") then let val () = _acc_lit(s, "math") in true end
+  else if _span_is(src, o, k, "mi") then let val () = _acc_lit(s, "mi") in true end
+  else if _span_is(src, o, k, "mn") then let val () = _acc_lit(s, "mn") in true end
+  else if _span_is(src, o, k, "mo") then let val () = _acc_lit(s, "mo") in true end
+  else if _span_is(src, o, k, "ms") then let val () = _acc_lit(s, "ms") in true end
+  else if _span_is(src, o, k, "mtext") then let val () = _acc_lit(s, "mtext") in true end
+  else if _span_is(src, o, k, "mspace") then let val () = _acc_lit(s, "mspace") in true end
+  else if _span_is(src, o, k, "mrow") then let val () = _acc_lit(s, "mrow") in true end
+  else if _span_is(src, o, k, "mfrac") then let val () = _acc_lit(s, "mfrac") in true end
+  else if _span_is(src, o, k, "msqrt") then let val () = _acc_lit(s, "msqrt") in true end
+  else if _span_is(src, o, k, "mroot") then let val () = _acc_lit(s, "mroot") in true end
+  else if _span_is(src, o, k, "mstyle") then let val () = _acc_lit(s, "mstyle") in true end
+  else if _span_is(src, o, k, "merror") then let val () = _acc_lit(s, "merror") in true end
+  else if _span_is(src, o, k, "mpadded") then let val () = _acc_lit(s, "mpadded") in true end
+  else if _span_is(src, o, k, "mphantom") then let val () = _acc_lit(s, "mphantom") in true end
+  else if _span_is(src, o, k, "msub") then let val () = _acc_lit(s, "msub") in true end
+  else if _span_is(src, o, k, "msup") then let val () = _acc_lit(s, "msup") in true end
+  else if _span_is(src, o, k, "msubsup") then let val () = _acc_lit(s, "msubsup") in true end
+  else if _span_is(src, o, k, "munder") then let val () = _acc_lit(s, "munder") in true end
+  else if _span_is(src, o, k, "mover") then let val () = _acc_lit(s, "mover") in true end
+  else if _span_is(src, o, k, "munderover") then let val () = _acc_lit(s, "munderover") in true end
+  else if _span_is(src, o, k, "mmultiscripts") then let val () = _acc_lit(s, "mmultiscripts") in true end
+  else if _span_is(src, o, k, "mprescripts") then let val () = _acc_lit(s, "mprescripts") in true end
+  else if _span_is(src, o, k, "none") then let val () = _acc_lit(s, "none") in true end
+  else if _span_is(src, o, k, "mtable") then let val () = _acc_lit(s, "mtable") in true end
+  else if _span_is(src, o, k, "mtr") then let val () = _acc_lit(s, "mtr") in true end
+  else if _span_is(src, o, k, "mtd") then let val () = _acc_lit(s, "mtd") in true end
+  else if _span_is(src, o, k, "mlabeledtr") then let val () = _acc_lit(s, "mlabeledtr") in true end
+  else if _span_is(src, o, k, "semantics") then let val () = _acc_lit(s, "semantics") in true end
+  else if _span_is(src, o, k, "annotation") then let val () = _acc_lit(s, "annotation") in true end
+  else if _span_is(src, o, k, "mfenced") then let val () = _acc_lit(s, "mfenced") in true end
+  else if _span_is(src, o, k, "menclose") then let val () = _acc_lit(s, "menclose") in true end
+  else false
+
 (* The type selector of a compound; marker says that it is the compound of the
    top (every compound of the top is of a book element) and not of a :not() *)
 fn _w_type {l:agz}{n:nat}{cs:$A.cells}{r:nat}{t:nat}
@@ -3707,6 +3749,7 @@ in
      else if book_tag_known(src, o, k) then let
        val () = _acc_span(s, o, k)
      in if marker then _acc_lit(s, ":where([data-book-element])") else () end
+     else if _w_math_name(s, src, o, k) then ()
      else let
        val () = _acc_lit(s, ":is(div, span):where([data-book-element=\"")
        val () = _acc_span(s, o, k)

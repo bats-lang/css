@@ -100,8 +100,8 @@ fn _read_after {l:agz}{n:nat}{cs:$A.cells}{lead,css,total:nat | total <= n}{g:in
 
 (* Reads css in the grammar g, walks it with the container id c1 and gives what the
    sink got *)
-fn _walk_from {lead_len,css_len:nat | lead_len + css_len < 16384}{g:int | 1 <= g; g <= 3}
-  (lead: string lead_len, css: string css_len, g: int g): $B.sized_rope = let
+fn _walk_with {lead_len,css_len:nat | lead_len + css_len < 16384}{g:int | 1 <= g; g <= 3}
+  (plain: bool, lead: string lead_len, css: string css_len, g: int g): $B.sized_rope = let
   var sheet : $B.builder(0) = $B.create()
   val () = $B.bput(sheet, lead)
   val () = $B.bput(sheet, css)
@@ -120,13 +120,21 @@ fn _walk_from {lead_len,css_len:nat | lead_len + css_len < 16384}{g:int | 1 <= g
      builder's content is the two texts; the types of the read need no such check. *)
   val lead_bytes = text_length(lead)
   val css_bytes = text_length(css)
-  val read = _read_after(sheet_view, lead_bytes, css_bytes, sheet_len, g)
   val () =
     (if ident_k >= 1 then let
        prval IDENT_OPT_some(id) = ident_pf
-     in book_sheet_walk<tsink>(sink, sheet_view, read, ident_view, 0, ident_k, id) end
+     in
+       if plain then let
+         (* the plain walk (keyword: plain-walk, bats-lang/css#104) takes only the SVG paint read *)
+         val read = _read_after(sheet_view, lead_bytes, css_bytes, sheet_len, 3)
+         val () = book_sheet_walk_plain<tsink>(sink, sheet_view, read, ident_view, 0, ident_k, id)
+       in book_read_free(read) end
+       else let
+         val read = _read_after(sheet_view, lead_bytes, css_bytes, sheet_len, g)
+         val () = book_sheet_walk<tsink>(sink, sheet_view, read, ident_view, 0, ident_k, id)
+       in book_read_free(read) end
+     end
      else let prval IDENT_OPT_none() = ident_pf in () end)
-  val () = book_read_free(read)
   val () = $A.cborrow_drop(sheet_frozen, sheet_view)
   val () = $A.barr_free($A.barr_thaw(sheet_frozen))
   val () = $A.cborrow_drop(ident_frozen, ident_view)
@@ -135,6 +143,9 @@ in
   case+ sink of
   | ~TSink(r) => r
 end
+
+fn _walk_from {lead_len,css_len:nat | lead_len + css_len < 16384}{g:int | 1 <= g; g <= 3}
+  (lead: string lead_len, css: string css_len, g: int g): $B.sized_rope = _walk_with(false, lead, css, g)
 
 fn _walk {css_len:nat | css_len < 16384}{g:int | 1 <= g; g <= 3}
   (css: string css_len, g: int g): $B.sized_rope = _walk_from("", css, g)
@@ -427,6 +438,25 @@ fn test_contrast_dropped (): bool =
 fn test_svg_paint_kept (): bool =
   _is_paint(".s{fill:url(#star)} .t{fill:url(a.svg)} .u{fill:red}",
     "[data-book-container=\"c1\"] :where([data-book-element])[data-book-class~=\"s\"]{fill:url(#star);}[data-book-container=\"c1\"] :where([data-book-element])[data-book-class~=\"u\"]{fill:red;}")
+
+(* The plain walk: the selectors as the sheet wrote them, no container prefix and no scoping *)
+fn _is_plain {css_len:nat | css_len < 16384}{gold_len:nat | gold_len < 16384}
+  (css: string css_len, gold: string gold_len): bool =
+  _rope_is(_walk_with(true, "", css, 3), gold)
+
+fn test_plain_svg_type (): bool =
+  _is_plain("circle{fill:red} rect{fill:blue}", "circle{fill:red;}rect{fill:blue;}")
+
+fn test_plain_svg_class_id (): bool =
+  _is_plain("circle.s{fill:red} #c{fill:blue} .t > path:first-child, g path{fill:green}",
+    "circle.s{fill:red;}#c{fill:blue;}.t > path:first-child,g path{fill:green;}")
+
+fn test_plain_no_scope (): bool =
+  not(_rope_is(_walk_with(true, "", "circle{fill:red}", 3), "[data-book-container=\"c1\"] circle:where([data-book-element]){fill:red;}"))
+
+fn test_plain_scoped_walk_kept (): bool = (* the scoped walk is called beside it *)
+  _is_paint(".u{fill:red}",
+    "[data-book-container=\"c1\"] :where([data-book-element])[data-book-class~=\"u\"]{fill:red;}")
 
 fn test_svg_paint_reflow (): bool =
   _is(".s{fill:url(#star)} .u{margin:0}", 1,

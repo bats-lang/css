@@ -3876,6 +3876,103 @@ fun _w_steps {l:agz}{n:nat}{cs:$A.cells}{t:nat} .<t>.
         in _w_steps(s, src, rest) end
     end
 
+(* ---- The plain selectors (keyword: plain-walk, bats-lang/css#104) ----
+   A page <style> that paints an SVG element must match it as written: no container
+   prefix, no :where([data-book-element]), no :is(div, span) scoping, no data-book-class
+   or data-book-id rewrite. Each selector is the selector of the sheet. *)
+fn _p_type {l:agz}{n:nat}{cs:$A.cells}{r:nat}{t:nat}
+  (s: !book_acc(cs, n), src: !$A.cborrow(l, n, cs), xs: !book_simples(cs, n, r, t)): void = let
+  val @(o, k) = book_type_span(xs)
+in if k >= 1 then _w_name(s, src, o, k) else () end
+
+fun _p_rest {l:agz}{n:nat}{cs:$A.cells}{r:nat}{t:nat} .<r, t>.
+  (s: !book_acc(cs, n), src: !$A.cborrow(l, n, cs), xs: !book_simples(cs, n, r, t)): void =
+  case+ xs of
+  | BSimplesNil() => ()
+  | BSType(_ | _, _, rest) => _p_rest(s, src, rest)
+  | BSUniversal(rest) => let
+      val () = _acc_lit(s, "*")
+    in _p_rest(s, src, rest) end
+  | BSClass(_ | o, k, rest) => let
+      val () = _acc_lit(s, ".")
+      val () = _acc_span(s, o, k)
+    in _p_rest(s, src, rest) end
+  | BSId(_ | o, k, rest) => let
+      val () = _acc_lit(s, "#")
+      val () = _acc_span(s, o, k)
+    in _p_rest(s, src, rest) end
+  | BSLang(_ | o, k, rest) => let
+      val () = _acc_lit(s, ":lang(")
+      val () = _acc_span(s, o, k)
+      val () = _acc_lit(s, ")")
+    in _p_rest(s, src, rest) end
+  | BSAttrIdent(_ | code, oper, o, k, rest) => let
+      val () = _w_attr(s, code)
+      val () = _w_oper(s, oper)
+      val () = _acc_lit(s, "\"")
+      val () = _acc_span(s, o, k)
+      val () = _acc_lit(s, "\"]")
+    in _p_rest(s, src, rest) end
+  | BSAttrString(_ | code, oper, o, k, rest) => let
+      val () = _w_attr(s, code)
+      val () = _w_oper(s, oper)
+      val () = _acc_span(s, o, k)
+      val () = _acc_lit(s, "]")
+    in _p_rest(s, src, rest) end
+  | BSAttrExists(code, rest) => let
+      val () = _w_attr(s, code)
+      val () = _acc_lit(s, "]")
+    in _p_rest(s, src, rest) end
+  | BSPseudo(code, rest) => let
+      val () =
+        (if code = 1 then _acc_lit(s, ":first-child")
+         else if code = 2 then _acc_lit(s, ":last-child")
+         else if code = 3 then _acc_lit(s, ":only-child")
+         else if code = 4 then _acc_lit(s, ":first-of-type")
+         else if code = 5 then _acc_lit(s, ":last-of-type")
+         else if code = 6 then _acc_lit(s, ":only-of-type")
+         else if code = 7 then _acc_lit(s, ":link")
+         else if code = 8 then _acc_lit(s, ":empty")
+         else if code = 9 then _acc_lit(s, ":root")
+         else ())
+    in _p_rest(s, src, rest) end
+  | BSNth(kind, a, b, rest) => let
+      val () = (if kind = 0 then _acc_lit(s, ":nth-child(")
+                else if kind = 1 then _acc_lit(s, ":nth-last-child(")
+                else if kind = 2 then _acc_lit(s, ":nth-of-type(")
+                else _acc_lit(s, ":nth-last-of-type("))
+      val () = _w_anb(s, a, b)
+      val () = _acc_lit(s, ")")
+    in _p_rest(s, src, rest) end
+  | BSNot(inner, rest) => let
+      val () = _acc_lit(s, ":not(")
+      val () = _p_type(s, src, inner)
+      val () = _p_rest(s, src, inner)
+      val () = _acc_lit(s, ")")
+    in _p_rest(s, src, rest) end
+
+fun _p_steps {l:agz}{n:nat}{cs:$A.cells}{t:nat} .<t>.
+  (s: !book_acc(cs, n), src: !$A.cborrow(l, n, cs), xs: !book_steps(cs, n, t)): void =
+  case+ xs of
+  | BStepsNil() => ()
+  | BStep(comb, pe, sm, rest) => let
+      val () = (if comb = 3 then _acc_lit(s, " + ") else _w_comb(s, comb))
+      val () = _p_type(s, src, sm)
+      val () = _p_rest(s, src, sm)
+      val () = _w_pe(s, pe)
+    in _p_steps(s, src, rest) end
+
+fun _p_sels {l:agz}{n:nat}{cs:$A.cells}{t:nat} .<t>.
+  (s: !book_acc(cs, n), src: !$A.cborrow(l, n, cs), xs: !book_sels(cs, n, t)): void =
+  case+ xs of
+  | BSelsNil() => ()
+  | BSel(steps, rest) => let
+      val () = _p_steps(s, src, steps)
+      val () = (case+ rest of
+                | BSelsNil() => ()
+                | BSel(_, _) => _acc_lit(s, ","))
+    in _p_sels(s, src, rest) end
+
 (* A selector list: each complex selector starts with the container's prefix *)
 fun _w_sels {l:agz}{n:nat}{cs:$A.cells}{t:nat} .<t>.
   (s: !book_acc(cs, n), src: !$A.cborrow(l, n, cs),
@@ -4020,23 +4117,23 @@ fun _w_decls {l:agz}{n:nat}{cs:$A.cells}
 (* The rules of a sheet or of a condition's block *)
 fun _w_rules {l:agz}{n:nat}{cs:$A.cells}
   {g:int}{a,t:nat} .<t>.
-  (s: !book_acc(cs, n), src: !$A.cborrow(l, n, cs),
+  (s: !book_acc(cs, n), src: !$A.cborrow(l, n, cs), plain: bool,
    faces: !book_faces(cs, n, g, a), xs: !book_rules(cs, n, g, t)): void =
   case+ xs of
   | BRulesNil() => ()
   | BRule(sels, decls, rest) => let
-      val () = _w_sels(s, src, sels)
+      val () = (if plain then _p_sels(s, src, sels) else _w_sels(s, src, sels))
       val () = _acc_lit(s, "{")
       val () = _w_decls(s, src, faces, decls)
       val () = _acc_lit(s, "}")
-    in _w_rules(s, src, faces, rest) end
+    in _w_rules(s, src, plain, faces, rest) end
   | BCondition(_ | kind, o, k, inner, rest) => let
       val () = (if kind = 0 then _acc_lit(s, "@media ") else _acc_lit(s, "@supports "))
       val () = _acc_span(s, o, k)
       val () = _acc_lit(s, "{")
-      val () = _w_rules(s, src, faces, inner)
+      val () = _w_rules(s, src, plain, faces, inner)
       val () = _acc_lit(s, "}")
-    in _w_rules(s, src, faces, rest) end
+    in _w_rules(s, src, plain, faces, rest) end
 
 (* Hands a sink the text of a sheet that was read: every selector starts with the
    prefix of the container cid (an identifier: pf), every compound is limited to
@@ -4057,7 +4154,7 @@ fun _w_rules {l:agz}{n:nat}{cs:$A.cells}
 implement book_sheet_pieces {l}{n}{cs}{g} (src, read) = let
   var acc : book_acc(cs, n) = BAcc(BPNil())
   val () = (case+ read of
-            | BookRead(rules, _, faces) => _w_rules(acc, src, faces, rules))
+            | BookRead(rules, _, faces) => _w_rules(acc, src, false, faces, rules))
 in
   case+ acc of
   | ~BAcc(xs) => _pieces_rev(xs, BPNil())
@@ -4085,6 +4182,31 @@ fun{sink:vt@ype} _replay {l:agz}{n:nat}{cs:$A.cells}{l2:agz}{n2:nat}{cs2:$A.cell
 
 implement{sink} book_sheet_walk {l}{n}{cs}{g}{l2}{n2}{cs2}{co,ck} (s, src, read, cid, co, ck, pf) =
   _replay<sink>(s, src, cid, co, ck, book_sheet_pieces(src, read))
+
+(* The plain walk (keyword: plain-walk, bats-lang/css#104): the pieces and the walk of a sheet read
+   in the SVG paint grammar (g = 3, the type says so) with the selectors as the sheet wrote them,
+   so a page <style> that paints an SVG element matches it. Additive: book_sheet_pieces and
+   book_sheet_walk keep their types and their scoped selectors beside them (a p2 ticket removes
+   nothing: the scoped walk is what layouts 1 and 2 use); tests/dynamic/plain_walk calls both. *)
+#pub fun book_sheet_pieces_plain {l:agz}{n:nat}{cs:$A.cells}
+  (src: !$A.cborrow(l, n, cs), read: !book_read(cs, n, 3)): [t:nat] book_pieces(cs, n, t)
+
+implement book_sheet_pieces_plain {l}{n}{cs} (src, read) = let
+  var acc : book_acc(cs, n) = BAcc(BPNil())
+  val () = (case+ read of
+            | BookRead(rules, _, faces) => _w_rules(acc, src, true, faces, rules))
+in
+  case+ acc of
+  | ~BAcc(xs) => _pieces_rev(xs, BPNil())
+end
+
+#pub fun{sink:vt@ype} book_sheet_walk_plain {l:agz}{n:nat}{cs:$A.cells}
+  {l2:agz}{n2:nat}{cs2:$A.cells}{co,ck:nat | co + ck <= n2}
+  (s: !sink, src: !$A.cborrow(l, n, cs), read: !book_read(cs, n, 3),
+   cid: !$A.cborrow(l2, n2, cs2), co: int co, ck: int ck, pf: CSS_IDENT(cs2, co, ck)): void
+
+implement{sink} book_sheet_walk_plain {l}{n}{cs}{l2}{n2}{cs2}{co,ck} (s, src, read, cid, co, ck, pf) =
+  _replay<sink>(s, src, cid, co, ck, book_sheet_pieces_plain(src, read))
 
 (* Hands a sink the declarations of a style attribute (read with book_style_read);
    the font-family is mapped by the faces of the sheet read *)

@@ -3307,7 +3307,7 @@ end
    The reader's entry points
    ============================================================ *)
 
-(* Reads a book's style sheet of len bytes (of the n of the borrow) in the grammar g (1 reflow, 2 fixed,
+(* Reads a book's style sheet of len bytes (from index 0; book_sheet_read_at reads from an offset, keyword: read-at) (of the n of the borrow) in the grammar g (1 reflow, 2 fixed,
    3 SVG paint). light and sepia are the app's two reading grounds: a text
    colour is kept in reflow only if its contrast with both is at least 4.5.
    Nothing is copied: the tree holds spans of the bytes. *)
@@ -3326,6 +3326,29 @@ in BookRead(rules, imps, faces) end
 
 implement book_style_read {l}{n}{cs}{len}{g} (src, len, g, light, sepia) = let
   val @(decls, j) = _decls_loop(src, len, 0, g, light, sepia, BDeclsNil())
+in decls end
+
+(* The reads at an offset (keyword: read-at, bats-lang/css#98): book_sheet_read_at reads len bytes
+   of the borrow from off, so a style that starts inside a chapter's cells is read where it lies,
+   without a copy. off + len <= n is in the type, so the read cannot pass the borrow. The spans of
+   the tree are indices of the borrow itself (not of off), so a walk is given the same borrow.
+   Additive: book_sheet_read and book_style_read keep their types (their removal is a p2 ticket) *)
+#pub fun book_sheet_read_at {l:agz}{n:nat}{cs:$A.cells}{off,len:nat | off + len <= n}{g:int | 1 <= g; g <= 3}
+  (src: !$A.cborrow(l, n, cs), off: int off, len: int len, g: int g, light: rgb256, sepia: rgb256)
+  : book_read(cs, n, g)
+
+implement book_sheet_read_at {l}{n}{cs}{off,len}{g} (src, off, len, g, light, sepia) = let
+  val @(rules, imps, faces, j) =
+    _rules_loop(src, off + len, off, g, 0, light, sepia, BRulesNil(), BImportsNil(), BFacesNil())
+in BookRead(rules, imps, faces) end
+
+(* Reads the declarations of a style attribute of len bytes from off (keyword: read-at) *)
+#pub fun book_style_read_at {l:agz}{n:nat}{cs:$A.cells}{off,len:nat | off + len <= n}{g:int | 1 <= g; g <= 3}
+  (src: !$A.cborrow(l, n, cs), off: int off, len: int len, g: int g, light: rgb256, sepia: rgb256)
+  : [r:nat] book_decls(cs, n, g, r)
+
+implement book_style_read_at {l}{n}{cs}{off,len}{g} (src, off, len, g, light, sepia) = let
+  val @(decls, j) = _decls_loop(src, off + len, off, g, light, sepia, BDeclsNil())
 in decls end
 
 #pub fun book_decls_free {n:nat}{cs:$A.cells}{g:int}{r:nat} (xs: book_decls(cs, n, g, r)): void

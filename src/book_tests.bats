@@ -89,11 +89,21 @@ fn _rope_is {literal_len:nat} (text: $B.sized_rope, literal: string literal_len)
 fn _light (): rgb256 = @(250, 248, 245)
 fn _sepia (): rgb256 = @(244, 236, 216)
 
+(* The sheet that follows the lead bytes: book_sheet_read_at, or the old book_sheet_read when
+   there are none; the branch on the builder's length is the test's own *)
+fn _read_after {l:agz}{n:nat}{cs:$A.cells}{lead,css,total:nat | total <= n}{g:int | 1 <= g; g <= 3}
+  (src: !$A.cborrow(l, n, cs), lead: int lead, css: int css, total: int total, g: int g)
+  : book_read(cs, n, g) =
+  if lead = 0 then book_sheet_read(src, total, g, _light(), _sepia())
+  else if lead + css <= total then book_sheet_read_at(src, lead, css, g, _light(), _sepia())
+  else book_sheet_read_at(src, 0, 0, g, _light(), _sepia())
+
 (* Reads css in the grammar g, walks it with the container id c1 and gives what the
    sink got *)
-fn _walk {css_len:nat | css_len < 16384}{g:int | 1 <= g; g <= 3}
-  (css: string css_len, g: int g): $B.sized_rope = let
+fn _walk_from {lead_len,css_len:nat | lead_len + css_len < 16384}{g:int | 1 <= g; g <= 3}
+  (lead: string lead_len, css: string css_len, g: int g): $B.sized_rope = let
   var sheet : $B.builder(0) = $B.create()
+  val () = $B.bput(sheet, lead)
   val () = $B.bput(sheet, css)
   val @(sheet_arr, sheet_len) = $B.to_arr(sheet)
   val @(sheet_len_pf | sheet_barr) = $A.barr_of_arr(sheet_arr)
@@ -105,7 +115,12 @@ fn _walk {css_len:nat | css_len < 16384}{g:int | 1 <= g; g <= 3}
   val @(ident_frozen, ident_view) = $A.barr_freeze(ident_barr)
   val sink = TSink($B.sized_rope_create())
   val @(ident_pf | ident_k) = book_ident_scan(ident_view, ident_len, 0)
-  val read = book_sheet_read(sheet_view, sheet_len, g, _light(), _sepia())
+  (* The sheet starts after the prefix (book_sheet_read_at, keyword: read-at); with no prefix
+     it is the read from index 0, the old book_sheet_read. The test's own branch says a
+     builder's content is the two texts; the types of the read need no such check. *)
+  val lead_bytes = text_length(lead)
+  val css_bytes = text_length(css)
+  val read = _read_after(sheet_view, lead_bytes, css_bytes, sheet_len, g)
   val () =
     (if ident_k >= 1 then let
        prval IDENT_OPT_some(id) = ident_pf
@@ -120,6 +135,9 @@ in
   case+ sink of
   | ~TSink(r) => r
 end
+
+fn _walk {css_len:nat | css_len < 16384}{g:int | 1 <= g; g <= 3}
+  (css: string css_len, g: int g): $B.sized_rope = _walk_from("", css, g)
 
 (* Whether the bytes of x then y hold a refused substring (book_refused) *)
 fn _refused_cat {a,b:nat | a + b < 16384} (x: string a, y: string b): bool = let
@@ -180,11 +198,21 @@ fn _style_run {l:agz}{n:nat}{cs:$A.cells}{g:int}{t:nat}
   val () = book_style_walk<tsink>(sink, src, read, decls, cid, co, ck, pf)
 in book_decls_free(decls) end
 
+(* The declarations of the css that follows the lead bytes: book_style_read_at, or the old
+   book_style_read when there are none; the branch on the builder's length is the test's own *)
+fn _decls_after {l:agz}{n:nat}{cs:$A.cells}{lead,css,total:nat | total <= n}{g:int | 1 <= g; g <= 3}
+  (src: !$A.cborrow(l, n, cs), lead: int lead, css: int css, total: int total, g: int g)
+  : [r:nat] book_decls(cs, n, g, r) =
+  if lead = 0 then book_style_read(src, total, g, _light(), _sepia())
+  else if lead + css <= total then book_style_read_at(src, lead, css, g, _light(), _sepia())
+  else book_style_read_at(src, 0, 0, g, _light(), _sepia())
+
 (* The rope of a style attribute read in the grammar g and walked with the faces of an
    empty sheet *)
-fn _style_walk {css_len:nat | css_len < 16384}{g:int | 1 <= g; g <= 3}
-  (css: string css_len, g: int g): $B.sized_rope = let
+fn _style_walk_from {lead_len,css_len:nat | lead_len + css_len < 16384}{g:int | 1 <= g; g <= 3}
+  (lead: string lead_len, css: string css_len, g: int g): $B.sized_rope = let
   var sheet : $B.builder(0) = $B.create()
+  val () = $B.bput(sheet, lead)
   val () = $B.bput(sheet, css)
   val @(sheet_arr, sheet_len) = $B.to_arr(sheet)
   val @(sheet_len_pf | sheet_barr) = $A.barr_of_arr(sheet_arr)
@@ -197,13 +225,15 @@ fn _style_walk {css_len:nat | css_len < 16384}{g:int | 1 <= g; g <= 3}
   val sink = TSink($B.sized_rope_create())
   val @(ident_pf | ident_k) = book_ident_scan(ident_view, ident_len, 0)
   val read = book_sheet_read(sheet_view, 0, g, _light(), _sepia())
+  val lead_bytes = text_length(lead)
+  val css_bytes = text_length(css)
+  val decls = _decls_after(sheet_view, lead_bytes, css_bytes, sheet_len, g)
   val () =
     (if ident_k >= 1 then let
        prval IDENT_OPT_some(id) = ident_pf
-     in _style_run(sink, sheet_view, read,
-          book_style_read(sheet_view, sheet_len, g, _light(), _sepia()),
+     in _style_run(sink, sheet_view, read, decls,
           ident_view, 0, ident_k, id) end
-     else let prval IDENT_OPT_none() = ident_pf in () end)
+     else let prval IDENT_OPT_none() = ident_pf val () = book_decls_free(decls) in () end)
   val () = book_read_free(read)
   val () = $A.cborrow_drop(sheet_frozen, sheet_view)
   val () = $A.barr_free($A.barr_thaw(sheet_frozen))
@@ -213,6 +243,9 @@ in
   case+ sink of
   | ~TSink(r) => r
 end
+
+fn _style_walk {css_len:nat | css_len < 16384}{g:int | 1 <= g; g <= 3}
+  (css: string css_len, g: int g): $B.sized_rope = _style_walk_from("", css, g)
 
 fn _style_is {css_len:nat | css_len < 16384}{g:int | 1 <= g; g <= 3}{gold_len:nat | gold_len < 16384}
   (css: string css_len, g: int g, gold: string gold_len): bool =
@@ -255,6 +288,19 @@ in conts = 1 andalso spans = 2 andalso bytes = 6 andalso lits > 0 end
 fn test_pieces_of_an_empty_sheet (): bool = let
   val @(lits, spans, bytes, conts) = _pieces_of("")
 in lits = 0 andalso spans = 0 andalso bytes = 0 andalso conts = 0 end
+
+(* ---- the reads at an offset (bats-lang/css#98, keyword: read-at) ---- *)
+
+(* A sheet that starts after other bytes reads as the same sheet from index 0: the prefix is
+   not read (it holds a "}" and a ";" that would end or add a rule if it were) *)
+fn test_sheet_read_at_offset (): bool =
+  _rope_is(_walk_from("a{x:y}b;", "p{margin:0 1em}", 1), "[data-book-container=\"c1\"] p:where([data-book-element]){margin:0 1em;}")
+
+fn test_sheet_read_at_empty (): bool =
+  _rope_is(_walk_from("p{margin:0}", "", 1), "")
+
+fn test_style_read_at_offset (): bool =
+  _rope_is(_style_walk_from("color:red;", "margin:0;padding:0", 1), "margin:0;padding:0;")
 
 (* ---- the walk: one case for each entry of the allow-list and each refusal ---- *)
 

@@ -1,0 +1,9 @@
+[package]
+name = "book-read-at-past-end"
+kind = "bin"
+unsafe = false
+
+[dependencies]
+"css" = ""
+"array" = ""
+"builder" = ""

@@ -1,6 +1,6 @@
 (* book_tests -- the unit tests of book.bats (keyword: book css, bats-lang/css#79),
-   run by `bats test`. A case reads a sheet that it builds in memory into a tree, walks
-   the tree into a test sink (a rope), and compares the rope with a literal: each
+   run by `bats test`. A case reads a sheet that it builds in memory into a tree, puts
+   the tree's pieces into a rope, and compares the rope with a literal: each
    allow-list entry and each refusal of the design has a case. *)
 
 #include "share/atspre_staload.hats"
@@ -14,10 +14,8 @@ staload "./book.dats"
 staload "./contrast.bats"
 
 (* ============================================================
-   The test sink: a rope that the walk's pieces are put into
+   The rope that the pieces are put into
    ============================================================ *)
-
-datavtype tsink = TSink of $B.sized_rope
 
 fun _copy_span {l:agz}{n:nat}{cs:$A.cells}{o,k:nat | o + k <= n}{i:nat | i <= k} .<k - i>.
   (r: !$B.sized_rope, src: !$A.cborrow(l, n, cs), o: int o, k: int k, i: int i): void =
@@ -27,20 +25,27 @@ fun _copy_span {l:agz}{n:nat}{cs:$A.cells}{o,k:nat | o + k <= n}{i:nat | i <= k}
     val () = $B.sized_rope_put(r, c)
   in _copy_span(r, src, o, k, i + 1) end
 
-implement book_lit<tsink> {m} (s, lit) =
-  case+ s of
-  | TSink(r) => $B.sized_rope_bput(r, lit)
-
-implement book_span<tsink> {l}{n}{cs}{o,k} (s, src, o, k) =
-  case+ s of
-  | TSink(r) => _copy_span(r, src, o, k, 0)
-
-implement book_num<tsink> (s, v) =
-  case+ s of
-  | TSink(r) => let
+(* Puts each piece into the rope: a literal, a number's digits, a span of the sheet, and
+   the span (co, ck) of cid for the container's id (keyword: book pieces) *)
+fun _put_pieces {l:agz}{n:nat}{cs:$A.cells}{l2:agz}{n2:nat}{cs2:$A.cells}{co,ck:nat | co + ck <= n2}{t:nat} .<t>.
+  (r: !$B.sized_rope, src: !$A.cborrow(l, n, cs), cid: !$A.cborrow(l2, n2, cs2), co: int co,
+   ck: int ck, xs: book_pieces(cs, n, t)): void =
+  case+ xs of
+  | ~BPNil() => ()
+  | ~BPLit(lit, rest) => let
+      val () = $B.sized_rope_bput(r, lit)
+    in _put_pieces(r, src, cid, co, ck, rest) end
+  | ~BPNum(v, rest) => let
       var b : $B.builder(0) = $B.create()
       val () = $B.put_int(b, v)
-    in $B.sized_rope_append(r, b) end
+      val () = $B.sized_rope_append(r, b)
+    in _put_pieces(r, src, cid, co, ck, rest) end
+  | ~BPSpan(o, k, rest) => let
+      val () = _copy_span(r, src, o, k, 0)
+    in _put_pieces(r, src, cid, co, ck, rest) end
+  | ~BPContainer(rest) => let
+      val () = _copy_span(r, cid, co, ck, 0)
+    in _put_pieces(r, src, cid, co, ck, rest) end
 
 (* ============================================================
    Comparing a rope with a literal
@@ -98,8 +103,7 @@ fn _read_after {l:agz}{n:nat}{cs:$A.cells}{lead,css,total:nat | total <= n}{g:in
   else if lead + css <= total then book_sheet_read_at(src, lead, css, g, _light(), _sepia())
   else book_sheet_read_at(src, 0, 0, g, _light(), _sepia())
 
-(* Reads css in the grammar g, walks it with the container id c1 and gives what the
-   sink got *)
+(* Reads css in the grammar g and gives its pieces with the container id c1 *)
 fn _walk_with {lead_len,css_len:nat | lead_len + css_len < 16384}{g:int | 1 <= g; g <= 3}
   (plain: bool, lead: string lead_len, css: string css_len, g: int g): $B.sized_rope = let
   var sheet : $B.builder(0) = $B.create()
@@ -113,7 +117,7 @@ fn _walk_with {lead_len,css_len:nat | lead_len + css_len < 16384}{g:int | 1 <= g
   val @(ident_arr, ident_len) = $B.to_arr(ident)
   val @(ident_len_pf | ident_barr) = $A.barr_of_arr(ident_arr)
   val @(ident_frozen, ident_view) = $A.barr_freeze(ident_barr)
-  val sink = TSink($B.sized_rope_create())
+  val rope = $B.sized_rope_create()
   val @(ident_pf | ident_k) = book_ident_scan(ident_view, ident_len, 0)
   (* The sheet starts after the prefix (book_sheet_read_at, keyword: read-at); with no prefix
      it is the read from index 0, the old book_sheet_read. The test's own branch says a
@@ -125,13 +129,13 @@ fn _walk_with {lead_len,css_len:nat | lead_len + css_len < 16384}{g:int | 1 <= g
        prval IDENT_OPT_some(id) = ident_pf
      in
        if plain then let
-         (* the plain walk (keyword: plain-walk, bats-lang/css#104) takes only the SVG paint read *)
+         (* the plain pieces (keyword: plain-walk, bats-lang/css#104) take only the SVG paint read *)
          val read = _read_after(sheet_view, lead_bytes, css_bytes, sheet_len, 3)
-         val () = book_sheet_walk_plain<tsink>(sink, sheet_view, read, ident_view, 0, ident_k, id)
+         val () = _put_pieces(rope, sheet_view, ident_view, 0, ident_k, book_sheet_pieces_plain(sheet_view, read))
        in book_read_free(read) end
        else let
          val read = _read_after(sheet_view, lead_bytes, css_bytes, sheet_len, g)
-         val () = book_sheet_walk<tsink>(sink, sheet_view, read, ident_view, 0, ident_k, id)
+         val () = _put_pieces(rope, sheet_view, ident_view, 0, ident_k, book_sheet_pieces(sheet_view, read))
        in book_read_free(read) end
      end
      else let prval IDENT_OPT_none() = ident_pf in () end)
@@ -139,10 +143,7 @@ fn _walk_with {lead_len,css_len:nat | lead_len + css_len < 16384}{g:int | 1 <= g
   val () = $A.barr_free($A.barr_thaw(sheet_frozen))
   val () = $A.cborrow_drop(ident_frozen, ident_view)
   val () = $A.barr_free($A.barr_thaw(ident_frozen))
-in
-  case+ sink of
-  | ~TSink(r) => r
-end
+in rope end
 
 fn _walk_from {lead_len,css_len:nat | lead_len + css_len < 16384}{g:int | 1 <= g; g <= 3}
   (lead: string lead_len, css: string css_len, g: int g): $B.sized_rope = _walk_with(false, lead, css, g)
@@ -199,14 +200,13 @@ fn _refs_of {css_len:nat | css_len < 16384} (css: string css_len): int = let
   val () = $A.barr_free($A.barr_thaw(sheet_frozen))
 in count end
 
-(* Walks the declarations and frees them (they are passed straight from the read, which
-   opens their size) *)
+(* Puts the pieces of the declarations into the rope and frees them (they are passed
+   straight from the read, which opens their size) *)
 fn _style_run {l:agz}{n:nat}{cs:$A.cells}{g:int}{t:nat}
   {l2:agz}{n2:nat}{cs2:$A.cells}{co,ck:nat | co + ck <= n2}
-  (sink: !tsink, src: !$A.cborrow(l, n, cs), read: !book_read(cs, n, g),
-   decls: book_decls(cs, n, g, t), cid: !$A.cborrow(l2, n2, cs2), co: int co, ck: int ck,
-   pf: CSS_IDENT(cs2, co, ck)): void = let
-  val () = book_style_walk<tsink>(sink, src, read, decls, cid, co, ck, pf)
+  (rope: !$B.sized_rope, src: !$A.cborrow(l, n, cs), read: !book_read(cs, n, g),
+   decls: book_decls(cs, n, g, t), cid: !$A.cborrow(l2, n2, cs2), co: int co, ck: int ck): void = let
+  val () = _put_pieces(rope, src, cid, co, ck, book_style_pieces(src, read, decls))
 in book_decls_free(decls) end
 
 (* The declarations of the css that follows the lead bytes: book_style_read_at, or the old
@@ -233,7 +233,7 @@ fn _style_walk_from {lead_len,css_len:nat | lead_len + css_len < 16384}{g:int | 
   val @(ident_arr, ident_len) = $B.to_arr(ident)
   val @(ident_len_pf | ident_barr) = $A.barr_of_arr(ident_arr)
   val @(ident_frozen, ident_view) = $A.barr_freeze(ident_barr)
-  val sink = TSink($B.sized_rope_create())
+  val rope = $B.sized_rope_create()
   val @(ident_pf | ident_k) = book_ident_scan(ident_view, ident_len, 0)
   val read = book_sheet_read(sheet_view, 0, g, _light(), _sepia())
   val lead_bytes = text_length(lead)
@@ -242,18 +242,14 @@ fn _style_walk_from {lead_len,css_len:nat | lead_len + css_len < 16384}{g:int | 
   val () =
     (if ident_k >= 1 then let
        prval IDENT_OPT_some(id) = ident_pf
-     in _style_run(sink, sheet_view, read, decls,
-          ident_view, 0, ident_k, id) end
+     in _style_run(rope, sheet_view, read, decls, ident_view, 0, ident_k) end
      else let prval IDENT_OPT_none() = ident_pf val () = book_decls_free(decls) in () end)
   val () = book_read_free(read)
   val () = $A.cborrow_drop(sheet_frozen, sheet_view)
   val () = $A.barr_free($A.barr_thaw(sheet_frozen))
   val () = $A.cborrow_drop(ident_frozen, ident_view)
   val () = $A.barr_free($A.barr_thaw(ident_frozen))
-in
-  case+ sink of
-  | ~TSink(r) => r
-end
+in rope end
 
 fn _style_walk {css_len:nat | css_len < 16384}{g:int | 1 <= g; g <= 3}
   (css: string css_len, g: int g): $B.sized_rope = _style_walk_from("", css, g)
@@ -454,7 +450,7 @@ fn test_plain_svg_class_id (): bool =
 fn test_plain_no_scope (): bool =
   not(_rope_is(_walk_with(true, "", "circle{fill:red}", 3), "[data-book-container=\"c1\"] circle:where([data-book-element]){fill:red;}"))
 
-fn test_plain_scoped_walk_kept (): bool = (* the scoped walk is called beside it *)
+fn test_plain_scoped_walk_kept (): bool = (* the scoped pieces are given beside it *)
   _is_paint(".u{fill:red}",
     "[data-book-container=\"c1\"] :where([data-book-element])[data-book-class~=\"u\"]{fill:red;}")
 

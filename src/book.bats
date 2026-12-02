@@ -3517,18 +3517,11 @@ implement book_tag_known {l}{n}{cs}{o}{k} (src, o, k) =
 
 (* ============================================================
    The walk
-   The sheet is handed to a sink as pieces: literals from a closed set of this
+   The sheet is given as pieces (book_pieces): literals from a closed set of this
    file (punctuation, property names, the rewritten parts of a selector), numbers,
-   and spans of the sheet's bytes that carry a proof in the tree. dom supplies the
-   sink and writes each piece into its stream; css never builds a byte buffer.
+   and spans of the sheet's bytes that carry a proof in the tree. dom writes each
+   piece into its stream; css never builds a byte buffer.
    ============================================================ *)
-
-#pub fun{sink:vt@ype} book_lit {m:nat} (s: !sink, lit: string m): void
-
-#pub fun{sink:vt@ype} book_span {l:agz}{n:nat}{cs:$A.cells}{o,k:nat | o + k <= n}
-  (s: !sink, src: !$A.cborrow(l, n, cs), o: int o, k: int k): void
-
-#pub fun{sink:vt@ype} book_num (s: !sink, v: int): void
 
 #pub fun book_name_is {l:agz}{n:nat}{cs:$A.cells}{o:nat}{k:nat | o + k <= n}{m:nat}
   (src: !$A.cborrow(l, n, cs), o: int o, k: int k, lit: string m): bool
@@ -4178,19 +4171,12 @@ fun _w_rules {l:agz}{n:nat}{cs:$A.cells}
       val () = _acc_lit(s, "}")
     in _w_rules(s, src, plain, faces, rest) end
 
-(* Hands a sink the text of a sheet that was read: every selector starts with the
-   prefix of the container cid (an identifier: pf), every compound is limited to
-   the book's elements, !important is not there, and a font-family names only
-   generic families and the generated names of the book's own faces. @import
-   and @font-face are not written: book_refs_walk lists them. *)
-#pub fun{sink:vt@ype} book_sheet_walk {l:agz}{n:nat}{cs:$A.cells}{g:int}
-  {l2:agz}{n2:nat}{cs2:$A.cells}{co,ck:nat | co + ck <= n2}
-  (s: !sink, src: !$A.cborrow(l, n, cs), read: !book_read(cs, n, g),
-   cid: !$A.cborrow(l2, n2, cs2), co: int co, ck: int ck, pf: CSS_IDENT(cs2, co, ck)): void
-
-(* The pieces of a sheet that was read (keyword: book pieces): what book_sheet_walk
-   hands a sink, as a list typed by the sheet's cs and n, with the container id as
-   one piece (BPContainer) *)
+(* The pieces of a sheet that was read (keyword: book pieces), as a list typed by the
+   sheet's cs and n: every selector starts with the prefix of the container (one piece,
+   BPContainer, for its id), every compound is limited to the book's elements,
+   !important is not there, and a font-family names only generic families and the
+   generated names of the book's own faces. @import and @font-face are not written:
+   book_refs_walk lists them. *)
 #pub fun book_sheet_pieces {l:agz}{n:nat}{cs:$A.cells}{g:int}
   (src: !$A.cborrow(l, n, cs), read: !book_read(cs, n, g)): [t:nat] book_pieces(cs, n, t)
 
@@ -4203,34 +4189,10 @@ in
   | ~BAcc(xs) => _pieces_rev(xs, BPNil())
 end
 
-(* Hands the pieces to a sink with the sink's hooks; the container id piece is the
-   span (co, ck) of cid *)
-fun{sink:vt@ype} _replay {l:agz}{n:nat}{cs:$A.cells}{l2:agz}{n2:nat}{cs2:$A.cells}{co,ck:nat | co + ck <= n2}{t:nat} .<t>.
-  (s: !sink, src: !$A.cborrow(l, n, cs), cid: !$A.cborrow(l2, n2, cs2), co: int co, ck: int ck,
-   xs: book_pieces(cs, n, t)): void =
-  case+ xs of
-  | ~BPNil() => ()
-  | ~BPLit(lit, rest) => let
-      val () = book_lit<sink>(s, lit)
-    in _replay<sink>(s, src, cid, co, ck, rest) end
-  | ~BPNum(v, rest) => let
-      val () = book_num<sink>(s, v)
-    in _replay<sink>(s, src, cid, co, ck, rest) end
-  | ~BPSpan(o, k, rest) => let
-      val () = book_span<sink>(s, src, o, k)
-    in _replay<sink>(s, src, cid, co, ck, rest) end
-  | ~BPContainer(rest) => let
-      val () = book_span<sink>(s, cid, co, ck)
-    in _replay<sink>(s, src, cid, co, ck, rest) end
-
-implement{sink} book_sheet_walk {l}{n}{cs}{g}{l2}{n2}{cs2}{co,ck} (s, src, read, cid, co, ck, pf) =
-  _replay<sink>(s, src, cid, co, ck, book_sheet_pieces(src, read))
-
-(* The plain walk (keyword: plain-walk, bats-lang/css#104): the pieces and the walk of a sheet read
-   in the SVG paint grammar (g = 3, the type says so) with the selectors as the sheet wrote them,
-   so a page <style> that paints an SVG element matches it. Additive: book_sheet_pieces and
-   book_sheet_walk keep their types and their scoped selectors beside them (a p2 ticket removes
-   nothing: the scoped walk is what layouts 1 and 2 use); tests/dynamic/plain_walk calls both. *)
+(* The plain pieces (keyword: plain-walk, bats-lang/css#104): the pieces of a sheet read in the
+   SVG paint grammar (g = 3, the type says so) with the selectors as the sheet wrote them, so a
+   page <style> that paints an SVG element matches it. book_sheet_pieces keeps its scoped
+   selectors beside it (what layouts 1 and 2 use); book_tests calls both. *)
 #pub fun book_sheet_pieces_plain {l:agz}{n:nat}{cs:$A.cells}
   (src: !$A.cborrow(l, n, cs), read: !book_read(cs, n, 3)): [t:nat] book_pieces(cs, n, t)
 
@@ -4243,22 +4205,8 @@ in
   | ~BAcc(xs) => _pieces_rev(xs, BPNil())
 end
 
-#pub fun{sink:vt@ype} book_sheet_walk_plain {l:agz}{n:nat}{cs:$A.cells}
-  {l2:agz}{n2:nat}{cs2:$A.cells}{co,ck:nat | co + ck <= n2}
-  (s: !sink, src: !$A.cborrow(l, n, cs), read: !book_read(cs, n, 3),
-   cid: !$A.cborrow(l2, n2, cs2), co: int co, ck: int ck, pf: CSS_IDENT(cs2, co, ck)): void
-
-implement{sink} book_sheet_walk_plain {l}{n}{cs}{l2}{n2}{cs2}{co,ck} (s, src, read, cid, co, ck, pf) =
-  _replay<sink>(s, src, cid, co, ck, book_sheet_pieces_plain(src, read))
-
-(* Hands a sink the declarations of a style attribute (read with book_style_read);
-   the font-family is mapped by the faces of the sheet read *)
-#pub fun{sink:vt@ype} book_style_walk {l:agz}{n:nat}{cs:$A.cells}{g:int}{t:nat}
-  {l2:agz}{n2:nat}{cs2:$A.cells}{co,ck:nat | co + ck <= n2}
-  (s: !sink, src: !$A.cborrow(l, n, cs), read: !book_read(cs, n, g), decls: !book_decls(cs, n, g, t),
-   cid: !$A.cborrow(l2, n2, cs2), co: int co, ck: int ck, pf: CSS_IDENT(cs2, co, ck)): void
-
-(* The pieces of a style attribute (keyword: book pieces) *)
+(* The pieces of a style attribute (keyword: book pieces), its declarations read with
+   book_style_read_at; the font-family is mapped by the faces of the sheet read *)
 #pub fun book_style_pieces {l:agz}{n:nat}{cs:$A.cells}{g:int}{t:nat}
   (src: !$A.cborrow(l, n, cs), read: !book_read(cs, n, g), decls: !book_decls(cs, n, g, t))
   : [u:nat] book_pieces(cs, n, u)
@@ -4271,9 +4219,6 @@ in
   case+ acc of
   | ~BAcc(xs) => _pieces_rev(xs, BPNil())
 end
-
-implement{sink} book_style_walk {l}{n}{cs}{g}{t}{l2}{n2}{cs2}{co,ck} (s, src, read, decls, cid, co, ck, pf) =
-  _replay<sink>(s, src, cid, co, ck, book_style_pieces(src, read, decls))
 
 (* ============================================================
    What the app resolves: the targets of @import and the sources of faces
